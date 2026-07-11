@@ -78,6 +78,10 @@ MAX_EXTRA_LABELS = 2
 USAGE_MODES = ["oral", "topical", "drops"]
 USAGE_MODE_LABELS = {"oral": "ยากิน", "topical": "ยาทา", "drops": "ยาหยอด"}
 
+MEAL_VALUE_TO_DISPLAY = {"ก่อนอาหาร": "ก่อนอาหาร", "หลังอาหาร": "หลังอาหาร", "": "ไม่ระบุก่อน/หลังอาหาร"}
+MEAL_DISPLAY_TO_VALUE = {v: k for k, v in MEAL_VALUE_TO_DISPLAY.items()}
+MEAL_OPTIONS_DISPLAY = list(MEAL_VALUE_TO_DISPLAY.values())
+
 UI_SCALE = 1.3  # GUI-only (window/fonts/spacing) - does not affect the physical label image
 
 
@@ -303,9 +307,6 @@ def build_label_image(data, settings):
     company_name = settings.get("company_name") or ""
     phone = settings.get("phone") or ""
     draw_thai_text(draw, (x, y), company_name, f_bold, fill=0)
-    w = draw.textlength(company_name, font=f_bold)
-    if phone:
-        draw_thai_text(draw, (x + w + 8, y + 4), f"({phone})", f_medium, fill=0)
 
     DATE_RESERVED_W = 180
     today_str = datetime.now().strftime("%d/%m/") + str(datetime.now().year + 543)
@@ -315,7 +316,17 @@ def build_label_image(data, settings):
     date_lw = draw.textlength(date_label, font=f_label_big)
     draw_thai_text(draw, (date_x + date_lw + 8, y + 4), today_str, f_label_big, fill=0)
 
-    y += 40
+    y += 30
+    address_text = f"{settings.get('address_line1') or ''} {settings.get('address_line2') or ''}".strip()
+    if address_text:
+        address_font = fit_font(draw, address_text, label_w_px - 2 * x, 15, bold=False, min_size=12)
+        draw_thai_text(draw, (x, y), address_text, address_font, fill=0)
+        if phone:
+            addr_w = draw.textlength(address_text, font=address_font)
+            draw_thai_text(draw, (x + addr_w + 8, y - 2), f"({phone})", f_medium, fill=0)
+        y += 20
+
+    y += 10
     draw.line([(x, y), (label_w_px - x, y)], fill=0, width=2)
     y += 10
 
@@ -386,21 +397,15 @@ def build_label_image(data, settings):
     y += 16
     draw_thai_text(draw, (x, y), "แพ้ยา มีโรคประจำตัว ตั้งครรภ์ ให้นมบุตร โปรดแจ้งเภสัชกร", f_medium, fill=0)
     y += 26
-    address_y = y
 
-    # pharmacist names sit on the same row as the address, right-aligned - the
-    # address is width-fitted so the two never collide regardless of length
+    # pharmacist name, right-aligned on its own row (address now sits under
+    # the company header at the top instead of down here)
     pharmacist_names = settings.get("pharmacist_names") or ""
     pharm_text = f"เภสัชกร: {pharmacist_names}" if pharmacist_names else ""
-    pharm_font = find_font(18)  # 15 * 1.2
-    pharm_w = draw.textlength(pharm_text, font=pharm_font)
-    reserved_w = int(pharm_w) + 20 if pharm_text else 0
-
-    address_text = f"{settings.get('address_line1') or ''} {settings.get('address_line2') or ''}".strip()
-    address_font = fit_font(draw, address_text, label_w_px - 2 * x - reserved_w, 18, bold=False, min_size=12)
-    draw_thai_text(draw, (x, address_y), address_text, address_font, fill=0)
     if pharm_text:
-        draw_thai_text(draw, (label_w_px - x - pharm_w, address_y), pharm_text, pharm_font, fill=0)
+        pharm_font = find_font(18)  # 15 * 1.2
+        pharm_w = draw.textlength(pharm_text, font=pharm_font)
+        draw_thai_text(draw, (label_w_px - x - pharm_w, y), pharm_text, pharm_font, fill=0)
 
     return img
 
@@ -1426,7 +1431,9 @@ class LabelApp:
             target_vars["per_day_var"].set(info["per_day"])
             target_vars["every_hr_var"].set(info["every_hr"])
             target_vars["every_hr_enabled_var"].set(bool(info["every_hr"]))
-            target_vars["meal_var"].set(info["meal"] or "หลังอาหาร")
+            meal_value = info["meal"] or "หลังอาหาร"
+            target_vars["meal_var"].set(meal_value)
+            target_vars["meal_display_var"].set(MEAL_VALUE_TO_DISPLAY.get(meal_value, MEAL_OPTIONS_DISPLAY[-1]))
             for t in TIME_OPTIONS:
                 target_vars["time_vars"][t].set(t in info["times"])
             usage_mode = info.get("usage_mode", "oral")
@@ -1511,7 +1518,8 @@ class LabelApp:
                 "drug2_var": drug2_var, "note_var": note_var, "qty_var": qty_var,
                 "unit_var": unit_var, "per_day_var": per_day_var, "every_hr_var": every_hr_var,
                 "every_hr_enabled_var": every_hr_enabled_var,
-                "meal_var": meal_var, "time_vars": time_vars, "extra_vars": extra_vars,
+                "meal_var": meal_var, "meal_display_var": meal_display_var,
+                "time_vars": time_vars, "extra_vars": extra_vars,
                 "mode_var": mode_var, "mode_display_var": mode_display_var,
                 "render_dose_fields": lambda: render_dose_fields(),
                 "render_extra_fields": lambda: render_extra_fields(),
@@ -1540,6 +1548,7 @@ class LabelApp:
         every_hr_var = tk.StringVar(value=d["every_hr"] or "4")
         every_hr_enabled_var = tk.BooleanVar(value=bool(d["every_hr"]))
         meal_var = tk.StringVar(value=d["meal"] or "หลังอาหาร")
+        meal_display_var = tk.StringVar(value=MEAL_VALUE_TO_DISPLAY.get(meal_var.get(), MEAL_OPTIONS_DISPLAY[-1]))
 
         dose_section = tk.Frame(win)
         dose_section.pack(fill="x")
@@ -1578,8 +1587,15 @@ class LabelApp:
                 tk.Label(dose_frame, text="ครั้ง", font=dose_font).grid(row=0, column=5)
 
                 tk.Label(dose_section, text="ก่อน/หลังอาหาร", font=("Tahoma", fs(10), "bold")).pack(anchor="w", **pad)
-                ttk.Combobox(dose_section, textvariable=meal_var, values=["ก่อนอาหาร", "หลังอาหาร", ""], state="readonly",
-                             font=("Tahoma", fs(12))).pack(fill="x", **pad)
+                meal_combo = ttk.Combobox(
+                    dose_section, textvariable=meal_display_var, values=MEAL_OPTIONS_DISPLAY, state="readonly",
+                    font=("Tahoma", fs(12)),
+                )
+                meal_combo.pack(fill="x", **pad)
+                meal_combo.bind(
+                    "<<ComboboxSelected>>",
+                    lambda e: meal_var.set(MEAL_DISPLAY_TO_VALUE[meal_display_var.get()]),
+                )
 
         tk.Label(win, text="เวลา (ติ๊กได้หลายอัน)", font=("Tahoma", fs(10), "bold")).pack(anchor="w", **pad)
         time_frame = tk.Frame(win)
@@ -1729,25 +1745,39 @@ class LabelApp:
 
         win = tk.Toplevel(self.root)
         win.title("ชื่อผู้ป่วย")
-        win.geometry(f"{fs(360)}x{fs(180)}")
+        win.geometry(f"{fs(360)}x{fs(210)}")
         win.transient(self.root)
         win.grab_set()
 
         tk.Label(win, text=f"พร้อมพิมพ์ {total_labels} ฉลาก ({len(self.selected_drugs)} รายการยา)",
                  font=("Tahoma", fs(10))).pack(pady=(fs(14), fs(4)))
         tk.Label(win, text="ชื่อผู้ป่วย *", font=("Tahoma", fs(10), "bold")).pack(anchor="w", padx=fs(14))
-        patient_var = tk.StringVar(value="ไม่ประสงค์ออกนาม")
+        patient_var = tk.StringVar(value="")
         entry = tk.Entry(win, textvariable=patient_var, font=("Tahoma", fs(12)))
         entry.pack(fill="x", padx=fs(14), pady=fs(4))
         entry.select_range(0, "end")
+
+        anon_var = tk.BooleanVar(value=False)
+
+        def on_anon_toggle():
+            if anon_var.get():
+                entry.config(state="disabled")
+            else:
+                entry.config(state="normal")
+                entry.focus_set()
+
+        tk.Checkbutton(
+            win, text="ไม่ประสงค์ออกนาม", variable=anon_var, font=("Tahoma", fs(10)),
+            command=on_anon_toggle,
+        ).pack(anchor="w", padx=fs(14))
 
         status_var = tk.StringVar(value="")
         tk.Label(win, textvariable=status_var, font=("Tahoma", fs(9)), fg="#070", wraplength=fs(320)).pack(pady=(fs(4), 0))
 
         def do_print():
-            name = patient_var.get().strip()
+            name = "ไม่ประสงค์ออกนาม" if anon_var.get() else patient_var.get().strip()
             if not name:
-                messagebox.showwarning("แจ้งเตือน", "กรุณาใส่ชื่อผู้ป่วย", parent=win)
+                messagebox.showwarning("แจ้งเตือน", "กรุณาใส่ชื่อผู้ป่วย หรือติ๊กไม่ประสงค์ออกนาม", parent=win)
                 return
             print_btn.config(state="disabled")
             status_var.set("กำลังพิมพ์...")
